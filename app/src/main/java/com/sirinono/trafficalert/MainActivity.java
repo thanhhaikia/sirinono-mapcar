@@ -321,6 +321,7 @@ public class MainActivity extends Activity implements LocationListener {
                 int f = d.getSystemUiVisibility();
                 d.setSystemUiVisibility(dark ? f & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
                         : f | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+                getWindow().setStatusBarColor(dark ? 0xFF10141C : 0xFFEEF3EA);
                 getWindow().setNavigationBarColor(dark ? 0xFF10141C : 0xFFEEF3EA);
             });
         }
