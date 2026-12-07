@@ -31,6 +31,7 @@
   <div id="aheadPoi" class="pill hidden"></div>
   <div id="aheadAlert" class="pill small hidden"></div>
   <div id="roadName" class="pill small hidden"></div>
+  <div id="waySigns" class="pill small hidden"></div>
 </div>
 
 <div id="left">
@@ -109,6 +110,22 @@
   <label class="row"><input id="sAhead" type="checkbox"> Đọc cảnh báo camera, trạm thu phí, đường sắt</label>
   <label class="row"><input id="sLimitVoice" type="checkbox"> Đọc giới hạn mới khi đổi đoạn đường</label>
   <label class="row"><input id="sBackground" type="checkbox"> Vẫn cảnh báo khi tắt màn hình hoặc mở ứng dụng khác</label>
+  <h3>Bản đồ offline</h3>
+  <p class="note first">Bản đồ đã tải dùng được khi mất mạng, kèm giới hạn tốc độ, camera và biển báo. Tìm địa điểm và tính lộ trình vẫn cần mạng.</p>
+  <label>Khu vực
+    <select id="offArea"></select>
+  </label>
+  <button id="offBtn" class="btn primary">Tải bản đồ</button>
+  <p id="offProg" class="note first"></p>
+  <p id="offAreas" class="note first"></p>
+  <p id="offUsage" class="note first"></p>
+  <button id="offClear" class="btn hidden">Xoá bản đồ đã tải</button>
+  <h3>Cập nhật dữ liệu</h3>
+  <p id="dataInfo" class="note first"></p>
+  <label class="row"><input id="sAutoUpdate" type="checkbox"> Mỗi lần mở app, kiểm tra và cập nhật dữ liệu mới</label>
+  <label class="row"><input id="sWifiOnly" type="checkbox"> Chỉ tải lại bản đồ offline qua Wi-Fi</label>
+  <button id="updBtn" class="btn">Kiểm tra cập nhật</button>
+  <h3>Khác</h3>
   <button id="demoBtn" class="btn primary">▶ Chạy mô phỏng lái xe (TP.HCM)</button>
   <button id="clearDataBtn" class="btn">Xoá giới hạn đã sửa và báo cáo của tôi</button>
   <p class="note">Siri Mapcar không phải thiết bị đo tốc độ được kiểm định và không thay thế biển báo thật. Giới hạn có dấu ~ là ước tính theo loại đường và loại xe, có thể sai. Dữ liệu đường: © OpenStreetMap, bản đồ OpenFreeMap, dẫn đường OSRM.</p>
@@ -121,12 +138,14 @@
   <button data-tab="settings"><i>⚙️</i>Cài đặt</button>
 </nav>
 
+<div id="boot"><div class="spin"></div><b>Siri Mapcar</b><span id="bootText">Đang kiểm tra dữ liệu mới…</span></div>
 <div id="toast" class="hidden"></div>
 <div id="modal" class="hidden"></div>
 
 <script src="vendor/maplibre-gl.js"></script>
 <script src="geo.js"></script>
 <script src="limits.js"></script>
+<script src="offline.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -3,6 +3,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const N = window.SiriNative || null;
+  const O = window.Offline;
   const G = window.Geo, L = window.Limits;
 
   const OVERPASS = [
@@ -20,7 +21,7 @@
     set(k, v) { try { localStorage.setItem('sm.' + k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } }
   };
   const settings = Object.assign(
-    { vehicle: 'car', alert: 'voice', margin: 3, theme: 'auto', vibrate: true, ahead: true, threeD: true, limitVoice: true, background: true },
+    { vehicle: 'car', alert: 'voice', margin: 3, theme: 'auto', vibrate: true, ahead: true, threeD: true, limitVoice: true, background: true, autoUpdate: true, wifiOnly: true },
     store.get('settings', {}));
   let overrides = store.get('overrides', {});   // wayId -> km/h, set by the driver
   let reports = store.get('reports', []);       // [{type, lon, lat, value?, hours?, t}]
@@ -172,7 +173,7 @@
   }
   function drawCamMarkers() {
     clearMarkers(camMarkers);
-    for (const p of road.pois) if (p.kind === 'camera')
+    for (const p of nearPois()) if (p.kind === 'camera')
       camMarkers.push(new maplibregl.Marker({ element: el('dot cam', '📷') }).setLngLat([p.lon, p.lat]).addTo(map));
   }
 
@@ -210,7 +211,7 @@
         else if (e.tags) {
           const t = e.tags, c = e.center || e;
           const kind = t.highway === 'traffic_signals' ? 'light' : t.highway === 'speed_camera' || t.man_made === 'surveillance' ? 'camera' : t.railway === 'level_crossing' ? 'rail' : t.barrier === 'toll_booth' ? 'toll' : t.amenity === 'fuel' ? 'fuel' : t.amenity === 'charging_station' ? 'ev' : null;
-          if (kind && c.lon != null) pois.push({ id: e.type + e.id, kind, lon: c.lon, lat: c.lat, name: t.name || t.brand || '' });
+          if (kind && c.lon != null) pois.push({ id: e.type[0] + e.id, kind, lon: c.lon, lat: c.lat, name: t.name || t.brand || '' });
         }
       }
       // Dense street grids are treated as built-up areas for the estimate.
@@ -222,6 +223,34 @@
       road.loading = false;
       road.failedAt = Date.now();
     }
+  }
+
+  // ---------- offline road pack ----------
+  // Speed limits, cameras and signs for all of Vietnam, shipped with the app and updated in the background.
+  let pack = null, packNear = { at: null, ways: [], pois: [] };
+  async function loadPack() {
+    try {
+      const [data, meta] = await Promise.all(['data/vn-data.json', 'data/vn-data.version.json'].map(u => fetch(u, { cache: 'no-store' }).then(r => r.json())));
+      pack = Object.assign(O.index(data), { version: meta.version });
+      packNear.at = null;
+      if (pos) { drawCamMarkers(); updateLimit(); }
+    } catch (e) { /* the app still works on live data and estimates */ }
+    renderOffline();
+  }
+  function packAround() {
+    if (!pack || !pos) return packNear;
+    const here = [pos.lon, pos.lat];
+    if (!packNear.at || G.dist(packNear.at, here) > 300) {
+      packNear = { at: here, ways: O.near(pack.ways, pos.lon, pos.lat), pois: O.near(pack.pois, pos.lon, pos.lat) };
+      setTimeout(drawCamMarkers, 0);
+    }
+    return packNear;
+  }
+  // Live points first, then pack points that the live answer does not already contain.
+  function nearPois() {
+    const live = road.center && pos && G.dist(road.center, [pos.lon, pos.lat]) < 2500 ? road.pois : [];
+    const ids = new Set(live.map(p => p.id));
+    return live.concat(packAround().pois.filter(p => !ids.has(p.id)));
   }
 
   // ---------- speed limit ----------
@@ -279,6 +308,9 @@
       const tc = tileWays();
       m = L.matchWay(here, heading, tc.ways, 35);
       urban = tc.urban;
+      // The pack only holds roads with a signed limit or restriction; prefer it when it is the road we are on.
+      const pm = L.matchWay(here, heading, packAround().ways, 30);
+      if (pm && (!m || pm.d <= m.d + 12)) m = pm;
       if (m) {
         let best = 40;
         for (const n of tc.names) { const hit = G.toLine(here, n.line); if (hit && hit.d < best) { best = hit.d; roadName = n.name; } }
@@ -290,6 +322,7 @@
       if (w.id && overrides[w.id]) limit = { value: overrides[w.id], estimated: false, wayId: w.id };
       else limit = Object.assign(L.limitFor(w.tags, settings.vehicle, urban), { wayId: w.id });
     }
+    showWaySigns(m ? m.way : null);
     const txt = limit ? (limit.estimated ? '~' : '') + limit.value : '--';
     $('limitVal').textContent = txt;
     $('limitSign').classList.toggle('est', !!(limit && limit.estimated));
@@ -298,6 +331,22 @@
     $('roadName').textContent = roadName;
     $('roadName').classList.toggle('hidden', !roadName || !!nav || searchOpen);
     announceLimit();
+  }
+
+  // Restrictions signed on the current road: no overtaking, height and weight limits.
+  let waySigns = '';
+  function showWaySigns(w) {
+    const t = w ? w.tags : {}, items = [], say = [];
+    const num = v => String(parseFloat(v)).replace('.', ',');
+    if (t.overtaking === 'no') { items.push('<span class="sign ban">🚗🚙</span> Cấm vượt'); say.push('đoạn đường cấm vượt'); }
+    if (parseFloat(t.maxheight)) { items.push('<span class="sign">↕ ' + num(t.maxheight) + ' m</span> Chiều cao'); say.push('giới hạn chiều cao ' + num(t.maxheight) + ' mét'); }
+    if (parseFloat(t.maxweight)) { items.push('<span class="sign">' + num(t.maxweight) + ' t</span> Tải trọng'); say.push('giới hạn tải trọng ' + num(t.maxweight) + ' tấn'); }
+    if (parseFloat(t.maxaxleload)) items.push('<span class="sign">' + num(t.maxaxleload) + ' t</span> Tải trọng trục');
+    const key = say.join(', ');
+    $('waySigns').innerHTML = items.map(i => '<div>' + i + '</div>').join('');
+    $('waySigns').classList.toggle('hidden', !items.length || searchOpen);
+    if (key && key !== waySigns && settings.ahead && pos.speed > 10 && !over.on) speak('Chú ý, ' + key, false);
+    waySigns = key;
   }
 
   function checkOverspeed() {
@@ -333,28 +382,35 @@
   }
 
   // ---------- what is ahead ----------
-  const POI_LABEL = { fuel: ['⛽', 'Trạm xăng'], ev: ['🔌', 'Trạm sạc'], light: ['🚦', 'Đèn giao thông'], camera: ['📷', 'Camera giám sát'], toll: ['💳', 'Trạm thu phí'], rail: ['🚆', 'Đường sắt cắt ngang'], jam: ['🚗', 'Ùn tắc'], noentry: ['⛔', 'Biển cấm'] };
-  const POI_SAY = { camera: 'Phía trước có camera giám sát', toll: 'Phía trước có trạm thu phí', rail: 'Chú ý, phía trước có đường sắt cắt ngang', light: null, jam: 'Phía trước có báo cáo ùn tắc', noentry: 'Phía trước có biển cấm' };
+  const POI_LABEL = { fuel: ['⛽', 'Trạm xăng'], ev: ['🔌', 'Trạm sạc'], light: ['🚦', 'Đèn giao thông'], camera: ['📷', 'Camera giám sát'], toll: ['💳', 'Trạm thu phí'], rail: ['🚆', 'Đường sắt cắt ngang'], jam: ['🚗', 'Ùn tắc'], noentry: ['⛔', 'Biển cấm'],
+    bump: ['〰️', 'Gờ giảm tốc'], stop: ['🛑', 'Biển dừng lại'], yield: ['🔻', 'Nhường đường'], city: ['🏘️', 'Khu đông dân cư'], limit: ['🚫', 'Biển tốc độ'], sign: ['⚠️', 'Biển báo'],
+    no_left_turn: ['↰', 'Cấm rẽ trái'], no_right_turn: ['↱', 'Cấm rẽ phải'], no_u_turn: ['↩️', 'Cấm quay đầu'], no_straight_on: ['⬆️', 'Cấm đi thẳng'] };
+  // These matter only close to the spot, so they show up later than cameras or toll booths.
+  const POI_CLOSE = { bump: 1, stop: 1, yield: 1, no_left_turn: 1, no_right_turn: 1, no_u_turn: 1, no_straight_on: 1, sign: 1 };
+  const POI_SAY = { camera: 'Phía trước có camera giám sát', toll: 'Phía trước có trạm thu phí', rail: 'Chú ý, phía trước có đường sắt cắt ngang', light: null, jam: 'Phía trước có báo cáo ùn tắc', noentry: 'Phía trước có biển cấm',
+    bump: 'Phía trước có gờ giảm tốc', stop: 'Phía trước có biển dừng lại', yield: 'Phía trước phải nhường đường', city: 'Sắp vào khu đông dân cư',
+    no_left_turn: 'Phía trước cấm rẽ trái', no_right_turn: 'Phía trước cấm rẽ phải', no_u_turn: 'Phía trước cấm quay đầu', no_straight_on: 'Phía trước cấm đi thẳng' };
 
   function updateAhead() {
     const here = [pos.lon, pos.lat];
     const moving = pos.speed > 5;
-    const all = road.pois.concat(reports.filter(r => r.type !== 'sign').map(r => ({ id: 'r' + r.t, kind: r.type, lon: r.lon, lat: r.lat, name: r.hours || '' })));
+    const all = nearPois().concat(reports.filter(r => r.type !== 'sign').map(r => ({ id: 'r' + r.t, kind: r.type, lon: r.lon, lat: r.lat, name: r.hours || '' })));
     let service = null, alert = null;
     for (const p of all) {
       const d = G.dist(here, [p.lon, p.lat]);
       const isService = p.kind === 'fuel' || p.kind === 'ev';
-      if (d > (isService ? 2000 : 500)) continue;
+      if (d > (isService ? 2000 : POI_CLOSE[p.kind] ? 200 : 500)) continue;
       if (moving && G.angleDiff(pos.heading, G.bearing(here, [p.lon, p.lat])) > (isService ? 60 : 35)) continue;
       if (!moving && !isService) continue;
       const item = { p, d };
       if (isService) { if (!service || d < service.d) service = item; }
       else if (!alert || d < alert.d) alert = item;
     }
+    const poiText = p => p.kind === 'limit' ? 'Biển tốc độ ' + p.name : p.kind === 'camera' && p.name ? 'Camera · ' + p.name + ' km/h' : p.kind === 'sign' || !p.name ? (p.kind === 'sign' ? p.name : POI_LABEL[p.kind][1]) : POI_LABEL[p.kind][1].startsWith('Cấm') ? POI_LABEL[p.kind][1] + ' · ' + p.name : p.name;
     const show = (id, it) => {
       const node = $(id);
       node.classList.toggle('hidden', !it || searchOpen);
-      if (it) node.innerHTML = POI_LABEL[it.p.kind][0] + ' ' + esc(it.p.name || POI_LABEL[it.p.kind][1]) + '<b>' + fmtDist(it.d) + '</b>';
+      if (it) node.innerHTML = POI_LABEL[it.p.kind][0] + ' ' + esc(poiText(it.p)) + '<b>' + fmtDist(it.d) + '</b>';
     };
     show('aheadPoi', service);
     show('aheadAlert', alert);
@@ -362,6 +418,115 @@
       announced.add(alert.p.id);
       if (!over.on || Date.now() - over.last > 4000) speak(POI_SAY[alert.p.kind], true);
     }
+  }
+
+  // ---------- offline maps and data updates ----------
+  const CITIES = { hcm: ['TP. Hồ Chí Minh', 106.70, 10.80, 30], hn: ['Hà Nội', 105.83, 21.02, 30], dn: ['Đà Nẵng', 108.21, 16.05, 20], hp: ['Hải Phòng', 106.68, 20.85, 20],
+    ct: ['Cần Thơ', 105.77, 10.03, 18], nt: ['Nha Trang', 109.19, 12.25, 18], dl: ['Đà Lạt', 108.44, 11.94, 15], hue: ['Huế', 107.58, 16.46, 15], vt: ['Vũng Tàu', 107.10, 10.38, 18],
+    bh: ['Biên Hoà · Bình Dương', 106.78, 10.98, 22], hl: ['Hạ Long', 107.05, 20.96, 18], qn: ['Quy Nhơn', 109.22, 13.78, 15], bmt: ['Buôn Ma Thuột', 108.04, 12.68, 15], vinh: ['Vinh', 105.68, 18.68, 15] };
+  const MAX_TILES = 15000;
+  let offAreas = store.get('offAreas', []);   // [{name, tiles}] kept so a newer map dataset can refresh them
+  let offJob = null, updManual = false;
+  const mb = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
+  const tilesVersion = () => fetch('https://tiles.openfreemap.org/planet').then(r => r.json()).then(j => (/planet\/([^/]+)\//.exec(j.tiles[0]) || [])[1] || '');
+
+  function areaTiles(key) {
+    if (key === 'route') return route ? { name: 'Lộ trình đến ' + route.dest.name, tiles: O.tilesForLine(route.routes[route.sel].geometry.coordinates) } : null;
+    if (key === 'view') { const b = map.getBounds(); return { name: 'Vùng đã chọn trên bản đồ', tiles: O.tilesForBox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]) }; }
+    if (key === 'me25' || key === 'me60') {
+      if (!pos) return null;
+      const km = key === 'me25' ? 25 : 60;
+      return { name: 'Quanh vị trí của tôi ' + km + ' km', tiles: O.tilesForBox(O.boxAround(pos.lon, pos.lat, km)) };
+    }
+    const c = CITIES[key];
+    return { name: c[0], tiles: O.tilesForBox(O.boxAround(c[1], c[2], c[3])) };
+  }
+  function startOffline(area, force) {
+    offJob = { area, force, names: area.name };
+    $('offBtn').textContent = 'Dừng tải';
+    N.offlineDownload(area.tiles.join(','), !!force);
+  }
+  function renderOffline() {
+    $('offAreas').textContent = offAreas.length ? 'Đã tải: ' + offAreas.map(a => a.name).join(', ') : 'Chưa tải khu vực nào.';
+    $('dataInfo').textContent = pack ? 'Dữ liệu tốc độ, camera, biển báo toàn quốc: bản ' + pack.version.slice(0, 10).split('-').reverse().join('/') +
+      ' · ' + pack.counts.ways.toLocaleString('vi') + ' đoạn đường, ' + pack.counts.pois.toLocaleString('vi') + ' điểm' : 'Chưa nạp được dữ liệu tốc độ và biển báo.';
+    if (N) N.offlineUsage();
+  }
+  async function autoUpdate(manual) {
+    if (!N) return manual && toast('Chỉ cập nhật được trong ứng dụng Android.');
+    if (!manual && !settings.autoUpdate) return;
+    try {
+      const v = await tilesVersion(), had = store.get('offTilesVer', '');
+      if (!had || !offAreas.length) return store.set('offTilesVer', v);
+      if (v === had || offJob) return;
+      if (settings.wifiOnly && !N.unmetered()) return manual && toast('Có bản đồ mới. Sẽ tải khi có Wi-Fi.');
+      const all = [...new Set(offAreas.flatMap(a => a.tiles))];
+      toast('Đang cập nhật bản đồ offline…');
+      offJob = { update: v };
+      $('offBtn').textContent = 'Dừng tải';
+      N.offlineDownload(all.join(','), true);
+    } catch (e) { /* offline: try again next time */ }
+  }
+  // Every start: look for a newer road pack, install it, then open the driving screen.
+  // A slow or missing connection must not keep the driver waiting, so the wait is capped.
+  let bootDone = null;
+  async function boot() {
+    if (N && settings.autoUpdate) {
+      const d = await new Promise(done => {
+        bootDone = done;
+        N.updateData();
+        setTimeout(() => { if (bootDone) { bootDone = null; done({ state: 'slow' }); } }, 45000);
+      });
+      if (d.state === 'updated') toast('Đã cập nhật dữ liệu tốc độ, camera, biển báo.');
+    }
+    await loadPack();
+    $('boot').classList.add('hidden');
+    autoUpdate(false);
+  }
+  function initOffline() {
+    const sel = $('offArea');
+    sel.innerHTML = '<option value="me25">Quanh vị trí của tôi 25 km</option><option value="me60">Quanh vị trí của tôi 60 km</option>' +
+      '<option value="route">Dọc lộ trình đang chọn</option><option value="view">Vùng đang xem trên bản đồ</option>' +
+      Object.keys(CITIES).map(k => `<option value="${k}">${CITIES[k][0]}</option>`).join('');
+    $('offBtn').onclick = () => {
+      if (!N) return toast('Chỉ tải được bản đồ offline trong ứng dụng Android.');
+      if (offJob) { N.offlineCancel(); offJob = null; $('offBtn').textContent = 'Tải bản đồ'; $('offProg').textContent = 'Đã dừng. Phần đã tải vẫn dùng được.'; return renderOffline(); }
+      const area = areaTiles(sel.value);
+      if (!area) return toast(sel.value === 'route' ? 'Hãy chọn một điểm đến trước.' : 'Chưa có vị trí GPS.');
+      if (area.tiles.length > MAX_TILES) return toast('Vùng này quá lớn. Hãy phóng to bản đồ hoặc chọn vùng nhỏ hơn.');
+      startOffline(area, false);
+    };
+    $('offClear').onclick = () => { if (N) N.offlineClear(); offAreas = []; store.set('offAreas', offAreas); $('offProg').textContent = ''; renderOffline(); };
+    $('updBtn').onclick = () => { toast('Đang kiểm tra…'); if (N) { updManual = true; N.updateData(); } autoUpdate(true); };
+    window.onOfflineProgress = p => {
+      if (!offJob) return;
+      $('offProg').textContent = p.state === 'error' ? 'Không kết nối được máy chủ bản đồ.' : 'Đang tải ' + p.done + '/' + p.total + ' ô bản đồ · ' + mb(p.bytes);
+      if (p.state === 'running') return;
+      const job = offJob;
+      offJob = null;
+      $('offBtn').textContent = 'Tải bản đồ';
+      if (p.state === 'done') {
+        const ok = p.failed <= p.total * 0.02;
+        if (job.update) { if (ok) store.set('offTilesVer', job.update); }
+        else if (ok) {
+          offAreas = offAreas.filter(a => a.name !== job.area.name).concat([job.area]);
+          store.set('offAreas', offAreas);
+          if (!store.get('offTilesVer', '')) tilesVersion().then(v => store.set('offTilesVer', v)).catch(() => {});
+        }
+        $('offProg').textContent = ok ? (job.update ? 'Đã cập nhật bản đồ offline.' : 'Đã tải xong ' + job.area.name + '.') : 'Tải thiếu ' + p.failed + ' ô bản đồ. Hãy bấm tải lại.';
+      }
+      renderOffline();
+    };
+    window.onOfflineUsage = u => { $('offUsage').textContent = u.tiles ? 'Bản đồ đã lưu: ' + mb(u.bytes) + ' (' + u.tiles.toLocaleString('vi') + ' ô)' : ''; $('offClear').classList.toggle('hidden', !u.tiles); };
+    window.onDataUpdate = d => {
+      if (d.state === 'downloading') { $('bootText').textContent = 'Đang tải dữ liệu mới…'; return; }
+      if (bootDone) { const f = bootDone; bootDone = null; return f(d); }
+      const manual = updManual;
+      updManual = false;
+      if (d.state === 'updated') { loadPack(); toast('Đã cập nhật dữ liệu tốc độ, camera, biển báo.'); }
+      else if (manual) toast(d.state === 'error' ? 'Chưa kiểm tra được bản mới. Hãy thử lại khi có mạng.' : 'Dữ liệu đang là bản mới nhất.');
+    };
+    boot();
   }
 
   // ---------- trip ----------
@@ -840,6 +1005,8 @@
     bind('sVibrate', 'vibrate', 'onchange');
     bind('sAhead', 'ahead', 'onchange');
     bind('sLimitVoice', 'limitVoice', 'onchange');
+    bind('sAutoUpdate', 'autoUpdate', 'onchange');
+    bind('sWifiOnly', 'wifiOnly', 'onchange');
     bind('sBackground', 'background', 'onchange', () => { if (N) N.setBackground(settings.background); });
     if (N) N.setBackground(settings.background);
     $('demoBtn').onclick = () => demo ? stopDemo() : startDemo();
@@ -861,6 +1028,7 @@
   }
 
   initUi();
+  initOffline();
   initMap();
   startGps();
   window.__siri = { startDemo, stopDemo, state: () => ({ pos, limit, nav: !!nav, road: { ways: road.ways.length, pois: road.pois.length, urban: road.urban }, trip }) };

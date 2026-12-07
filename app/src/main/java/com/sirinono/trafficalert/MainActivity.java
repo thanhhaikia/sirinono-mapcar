@@ -51,6 +51,7 @@ public class MainActivity extends Activity implements LocationListener {
     private boolean background;
     private boolean listening;
     static MainActivity current;
+    private OfflineStore offline;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -60,6 +61,7 @@ public class MainActivity extends Activity implements LocationListener {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
+        offline = new OfflineStore(this, this::js);
         web = new WebView(this);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         setContentView(web);
@@ -76,10 +78,11 @@ public class MainActivity extends Activity implements LocationListener {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
+                if (OfflineStore.MAP_HOST.equals(uri.getHost()) && "GET".equals(request.getMethod())) return offline.serveMap(uri);
                 if (!APP_HOST.equals(uri.getHost())) return null;
                 String path = uri.getPath() == null || uri.getPath().equals("/") ? "/index.html" : uri.getPath();
                 try {
-                    InputStream in = getAssets().open("www" + path);
+                    InputStream in = path.startsWith("/data/") ? offline.openData(path.substring(6)) : getAssets().open("www" + path);
                     return new WebResourceResponse(mimeOf(path), "utf-8", in);
                 } catch (IOException e) {
                     return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
@@ -313,6 +316,24 @@ public class MainActivity extends Activity implements LocationListener {
         public void openLocationSettings() {
             runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
         }
+
+        @JavascriptInterface
+        public void offlineDownload(String tiles, boolean force) { offline.downloadTiles(tiles, force); }
+
+        @JavascriptInterface
+        public void offlineCancel() { offline.cancel(); }
+
+        @JavascriptInterface
+        public void offlineUsage() { offline.reportUsage(); }
+
+        @JavascriptInterface
+        public void offlineClear() { offline.clearTiles(); }
+
+        @JavascriptInterface
+        public boolean unmetered() { return offline.unmetered(); }
+
+        @JavascriptInterface
+        public void updateData() { offline.updateData(); }
 
         @JavascriptInterface
         public void setDark(boolean dark) {

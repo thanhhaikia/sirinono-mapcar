@@ -97,3 +97,12 @@ body.navigating #searchBar,body.sheet-open #left,body.sheet-open #right{display:
 .dot.dest{background:#e23b3b}
 .dot.rep{background:#f08a1c;width:30px;height:30px;font-size:15px}
 .dot.cam{background:#333;width:28px;height:28px;font-size:14px}
+#settingsView h3{margin:22px 0 6px;font-size:16px}
+.note.first{margin-top:6px}
+.note:empty{display:none}
+#waySigns{white-space:normal}
+#waySigns .sign{display:inline-block;min-width:26px;text-align:center;border:2px solid #e0202b;border-radius:14px;background:#fff;color:#111;font-size:12px;font-weight:800;padding:1px 5px;margin-right:6px}
+#boot{position:fixed;inset:0;z-index:50;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-size:15px}
+#boot b{font-size:26px}
+#boot .spin{width:44px;height:44px;border-radius:50%;border:5px solid var(--line);border-top-color:var(--accent);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
