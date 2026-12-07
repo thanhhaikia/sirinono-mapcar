@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Siri Mapcar</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top">
+  <div id="navBanner" class="hidden"><div id="navIcon"></div><div><div id="navDist"></div><div id="navText"></div></div></div>
+  <div id="overBanner" class="hidden"></div>
+  <div id="searchBar">
+    <span class="ic">🔍</span>
+    <input id="searchInput" type="search" placeholder="Tìm địa điểm hoặc địa chỉ" autocomplete="off" enterkeyhint="search">
+    <button id="voiceBtn" class="plain" aria-label="Tìm bằng giọng nói">🎤</button>
+    <button id="clearBtn" class="plain hidden" aria-label="Xoá">✕</button>
+  </div>
+  <div id="chips" class="hidden">
+    <button data-chip="home">🏠 Nhà</button>
+    <button data-chip="work">💼 Cơ quan</button>
+    <button data-chip="fuel">⛽ Xăng dầu</button>
+    <button data-chip="ev">🔌 Trạm sạc</button>
+    <button data-chip="airport">✈️ Sân bay</button>
+    <button data-chip="bus">🚌 Bến xe</button>
+    <button data-chip="train">🚆 Ga tàu</button>
+  </div>
+  <div id="aheadPoi" class="pill hidden"></div>
+  <div id="aheadAlert" class="pill small hidden"></div>
+  <div id="roadName" class="pill small hidden"></div>
+</div>
+
+<div id="left">
+  <button id="limitSign" aria-label="Giới hạn tốc độ"><span id="limitVal">--</span></button>
+  <div id="speedo"><span id="speedVal">0</span><small>km/h</small></div>
+  <button id="reportBtn" class="round" aria-label="Báo cáo">📣</button>
+</div>
+
+<div id="right">
+  <button id="recenterBtn" class="round hidden" aria-label="Về vị trí xe">◎</button>
+  <button id="dimBtn" class="round" aria-label="2D/3D">3D</button>
+  <button id="muteBtn" class="round" aria-label="Tắt tiếng">🔊</button>
+</div>
+
+<div id="gpsNote" class="hidden"></div>
+<div id="demoBadge" class="hidden">MÔ PHỎNG · chạm để dừng</div>
+
+<div id="etaBar" class="hidden">
+  <div><b id="etaTime"></b><div id="etaSub"></div></div>
+  <button id="stopNavBtn" aria-label="Dừng dẫn đường">✕</button>
+</div>
+
+<div id="sheet" class="hidden"></div>
+
+<section id="clusterView" class="view hidden">
+  <div id="clusterInner">
+    <div id="clLimit">--</div>
+    <div id="clSpeed">0</div>
+    <div id="clUnit">km/h</div>
+    <div id="clRoad"></div>
+  </div>
+  <button id="hudBtn">HUD kính lái</button>
+</section>
+
+<section id="tripView" class="view hidden">
+  <h2>Chuyến đi</h2>
+  <div class="grid">
+    <div><b id="tDist">0,0</b><span>km</span></div>
+    <div><b id="tTime">0:00</b><span>thời gian chạy</span></div>
+    <div><b id="tAvg">0</b><span>km/h trung bình</span></div>
+    <div><b id="tMax">0</b><span>km/h cao nhất</span></div>
+  </div>
+  <p id="tRest"></p>
+  <button id="tripReset" class="btn">Đặt lại chuyến đi</button>
+</section>
+
+<section id="settingsView" class="view hidden">
+  <h2>Cài đặt</h2>
+  <label>Loại xe
+    <select id="sVehicle">
+      <option value="car">Ô tô con</option>
+      <option value="moto">Xe máy</option>
+      <option value="truck">Xe tải trên 3,5 tấn</option>
+      <option value="bus">Xe khách trên 28 chỗ</option>
+      <option value="trailer">Xe kéo rơ-moóc</option>
+    </select>
+  </label>
+  <label>Cảnh báo quá tốc độ
+    <select id="sAlert">
+      <option value="voice">Giọng nói</option>
+      <option value="beep">Tiếng bíp</option>
+      <option value="mute">Tắt tiếng</option>
+    </select>
+  </label>
+  <label>Ngưỡng cho phép vượt: <b id="sMarginVal"></b> km/h
+    <input id="sMargin" type="range" min="0" max="10" step="1">
+  </label>
+  <label>Giao diện
+    <select id="sTheme">
+      <option value="auto">Tự động theo giờ</option>
+      <option value="light">Sáng</option>
+      <option value="dark">Tối</option>
+    </select>
+  </label>
+  <label class="row"><input id="sVibrate" type="checkbox"> Rung khi vượt tốc độ</label>
+  <label class="row"><input id="sAhead" type="checkbox"> Đọc cảnh báo camera, trạm thu phí, đường sắt</label>
+  <label class="row"><input id="sLimitVoice" type="checkbox"> Đọc giới hạn mới khi đổi đoạn đường</label>
+  <label class="row"><input id="sBackground" type="checkbox"> Vẫn cảnh báo khi tắt màn hình hoặc mở ứng dụng khác</label>
+  <button id="demoBtn" class="btn primary">▶ Chạy mô phỏng lái xe (TP.HCM)</button>
+  <button id="clearDataBtn" class="btn">Xoá giới hạn đã sửa và báo cáo của tôi</button>
+  <p class="note">Siri Mapcar không phải thiết bị đo tốc độ được kiểm định và không thay thế biển báo thật. Giới hạn có dấu ~ là ước tính theo loại đường và loại xe, có thể sai. Dữ liệu đường: © OpenStreetMap, bản đồ OpenFreeMap, dẫn đường OSRM.</p>
+</section>
+
+<nav id="tabbar">
+  <button data-tab="map" class="active"><i>🗺️</i>Bản đồ</button>
+  <button data-tab="cluster"><i>⏱️</i>Đồng hồ</button>
+  <button data-tab="trip"><i>🛣️</i>Chuyến đi</button>
+  <button data-tab="settings"><i>⚙️</i>Cài đặt</button>
+</nav>
+
+<div id="toast" class="hidden"></div>
+<div id="modal" class="hidden"></div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="geo.js"></script>
+<script src="limits.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
